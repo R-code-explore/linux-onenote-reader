@@ -3,825 +3,643 @@ const CONFIG = {
     clientId: "d44fe278-cee7-44a1-8fe3-1b6dfab2bb7b",
     authority: "https://login.microsoftonline.com/common",
     scopes: ["Notes.ReadWrite.All"],
-    graphUrl: "https://graph.microsoft.com/v1.0/me/onenote"
+    graphUrl: "https://graph.microsoft.com/v1.0/me/onenote",
+    redirectUri: window.location.origin
 };
 
-// Données de test pour le développement
-const MOCK_DATA = {
-    notebooks: [
-        {
-            id: "notebook1",
-            displayName: "Notes Personnelles",
-            sections: [
-                {
-                    id: "section1",
-                    displayName: "Journal Quotidien",
-                    pages: [
-                        {
-                            id: "page1",
-                            title: "Tâches du Jour",
-                            content: "<h1>Tâches du Jour</h1><ul><li>Réviser l'API OneNote</li><li>Construire une nouvelle application</li><li>Tester les fonctionnalités</li></ul>"
-                        },
-                        {
-                            id: "page2", 
-                            title: "Notes de Réunion",
-                            content: "<h1>Notes de Réunion</h1><p>Points de discussion importants :</p><ul><li>Timeline du projet</li><li>Allocation des ressources</li></ul>"
-                        }
-                    ]
-                },
-                {
-                    id: "section2",
-                    displayName: "Idées",
-                    pages: [
-                        {
-                            id: "page3",
-                            title: "Améliorations App",
-                            content: "<h1>Améliorations App</h1><p>Idées pour améliorer l'application :</p><ul><li>Interface moderne</li><li>Meilleure gestion d'erreurs</li><li>Design responsive</li></ul>"
-                        }
-                    ]
-                }
-            ]
-        },
-        {
-            id: "notebook2",
-            displayName: "Projets Travail",
-            sections: [
-                {
-                    id: "section3",
-                    displayName: "Développement",
-                    pages: [
-                        {
-                            id: "page4",
-                            title: "Code Reviews",
-                            content: "<h1>Code Reviews</h1><p>Points à vérifier :</p><ul><li>Qualité du code</li><li>Performance</li><li>Sécurité</li></ul>"
-                        }
-                    ]
-                }
-            ]
+// Variables globales
+let msalInstance = null;
+let currentUser = null;
+let isAuthenticated = false;
+
+// Fonction utilitaire pour les notifications
+function showNotification(message, type = "info") {
+    console.log(`📢 ${type.toUpperCase()}: ${message}`);
+    
+    const container = document.getElementById('notificationsContainer');
+    if (!container) return;
+    
+    const notification = document.createElement('div');
+    notification.className = `notification notification--${type}`;
+    notification.innerHTML = `
+        <div class="notification-content">
+            <span class="notification-icon">
+                ${type === 'success' ? '✅' : type === 'error' ? '❌' : type === 'warning' ? '⚠️' : 'ℹ️'}
+            </span>
+            <span class="notification-message">${message}</span>
+        </div>
+        <button class="notification-close" onclick="this.parentElement.remove()">×</button>
+    `;
+    
+    container.appendChild(notification);
+    
+    // Animation d'apparition
+    setTimeout(() => notification.classList.add('show'), 100);
+    
+    // Suppression automatique
+    setTimeout(() => {
+        notification.classList.remove('show');
+        setTimeout(() => notification.remove(), 300);
+    }, 5000);
+}
+
+// Initialisation MSAL
+function initializeMSAL() {
+    try {
+        console.log("🔄 Initialisation MSAL...");
+        
+        if (typeof msal === 'undefined') {
+            throw new Error("MSAL non chargé");
         }
-    ]
-};
-
-// État de l'application
-class AppState {
-    constructor() {
-        this.isAuthenticated = false;
-        this.accessToken = null;
-        this.notebooks = [];
-        this.currentPage = null;
-        this.currentSection = null;
-        this.currentNotebook = null;
-        this.isEditing = false;
-        this.useMockData = true; // Pour le développement
-    }
-
-    setAuth(token) {
-        this.isAuthenticated = true;
-        this.accessToken = token;
-        if (typeof Storage !== "undefined") {
-            localStorage.setItem('onenote_token', token);
-        }
-    }
-
-    clearAuth() {
-        this.isAuthenticated = false;
-        this.accessToken = null;
-        if (typeof Storage !== "undefined") {
-            localStorage.removeItem('onenote_token');
-        }
-    }
-
-    loadAuthFromStorage() {
-        if (typeof Storage !== "undefined") {
-            const token = localStorage.getItem('onenote_token');
-            if (token) {
-                this.setAuth(token);
-                return true;
+        
+        const msalConfig = {
+            auth: {
+                clientId: CONFIG.clientId,
+                authority: CONFIG.authority,
+                redirectUri: CONFIG.redirectUri
+            },
+            cache: {
+                cacheLocation: "localStorage",
+                storeAuthStateInCookie: false
             }
-        }
+        };
+        
+        msalInstance = new msal.PublicClientApplication(msalConfig);
+        
+        console.log("✅ MSAL initialisé avec succès");
+        return true;
+        
+    } catch (error) {
+        console.error("❌ Erreur initialisation MSAL:", error);
+        showNotification("Erreur d'initialisation de l'authentification", "error");
         return false;
     }
 }
 
-// Gestionnaire d'authentification
-class AuthManager {
-    constructor() {
-        this.msalInstance = null;
-        this.initMsal();
-    }
-
-    initMsal() {
-        // Pour cette démo, on utilise directement les données de test
-        console.log('Initialisation du gestionnaire d\'authentification (mode démo)');
-    }
-
-    async authenticateWithDeviceCode() {
-        // Simulation d'authentification pour la démo
-        return new Promise((resolve) => {
-            setTimeout(() => {
-                showToast('Authentification simulée réussie', 'success');
-                resolve('demo_token_' + Date.now());
-            }, 1000);
-        });
-    }
-
-    async getTokenSilently() {
-        return 'demo_token_12345';
-    }
-}
-
-// Gestionnaire API OneNote
-class OneNoteAPI {
-    constructor(authManager) {
-        this.authManager = authManager;
-    }
-
-    async makeRequest(url, options = {}) {
-        // Simulation des réponses API avec délai
-        await new Promise(resolve => setTimeout(resolve, 300));
-        return this.getMockResponse(url);
-    }
-
-    getMockResponse(url) {
-        if (url.includes('/notebooks')) {
-            return { value: MOCK_DATA.notebooks };
-        }
-        return { value: [] };
-    }
-
-    async getNotebooks() {
-        const response = await this.makeRequest(`${CONFIG.graphUrl}/notebooks`);
-        return response.value;
-    }
-
-    async getSections(notebookId) {
-        const notebook = MOCK_DATA.notebooks.find(n => n.id === notebookId);
-        return notebook ? notebook.sections : [];
-    }
-
-    async getPages(sectionId) {
-        for (const notebook of MOCK_DATA.notebooks) {
-            const section = notebook.sections.find(s => s.id === sectionId);
-            if (section) {
-                return section.pages;
-            }
-        }
-        return [];
-    }
-
-    async getPageContent(pageId) {
-        for (const notebook of MOCK_DATA.notebooks) {
-            for (const section of notebook.sections) {
-                const page = section.pages.find(p => p.id === pageId);
-                if (page) {
-                    return page.content;
-                }
-            }
-        }
-        return '<p>Page non trouvée</p>';
-    }
-
-    async createPage(sectionId, title, content) {
-        const newPage = {
-            id: `page_${Date.now()}`,
-            title: title,
-            content: content
-        };
-        
-        // Ajouter aux données de test
-        for (const notebook of MOCK_DATA.notebooks) {
-            for (const section of notebook.sections) {
-                if (section.id === sectionId) {
-                    section.pages.push(newPage);
-                    break;
-                }
-            }
-        }
-        return newPage;
-    }
-
-    async updatePage(pageId, content) {
-        for (const notebook of MOCK_DATA.notebooks) {
-            for (const section of notebook.sections) {
-                const page = section.pages.find(p => p.id === pageId);
-                if (page) {
-                    page.content = content;
-                    return page;
-                }
-            }
-        }
-        return null;
-    }
-}
-
-// Gestionnaire d'interface utilisateur
-class UIManager {
-    constructor() {
-        this.elements = {};
-        this.initializeElements();
-        this.setupEventListeners();
-        this.setupTheme();
-    }
-
-    initializeElements() {
-        this.elements = {
-            welcomeScreen: document.getElementById('welcomeScreen'),
-            pageDisplay: document.getElementById('pageDisplay'),
-            pageEditor: document.getElementById('pageEditor'),
-            loadingScreen: document.getElementById('loadingScreen'),
-            sidebar: document.getElementById('sidebar'),
-            notebooksTree: document.getElementById('notebooksTree'),
-            sidebarLoading: document.getElementById('sidebarLoading'),
-            pageTitle: document.getElementById('pageTitle'),
-            pageContent: document.getElementById('pageContent'),
-            breadcrumb: document.getElementById('breadcrumb'),
-            authBtn: document.getElementById('authBtn'),
-            connectBtn: document.getElementById('connectBtn'),
-            createPageBtn: document.getElementById('createPageBtn'),
-            editPageBtn: document.getElementById('editPageBtn'),
-            backBtn: document.getElementById('backBtn'),
-            authModal: document.getElementById('authModal'),
-            startAuthBtn: document.getElementById('startAuthBtn'),
-            copyCodeBtn: document.getElementById('copyCodeBtn'),
-            pageTitleInput: document.getElementById('pageTitleInput'),
-            pageContentEditor: document.getElementById('pageContentEditor'),
-            savePageBtn: document.getElementById('savePageBtn'),
-            cancelEditBtn: document.getElementById('cancelEditBtn'),
-            themeToggle: document.getElementById('themeToggle')
-        };
-    }
-
-    setupEventListeners() {
-        // Authentification
-        if (this.elements.connectBtn) {
-            this.elements.connectBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.handleConnect();
-            });
-        }
-
-        if (this.elements.authBtn) {
-            this.elements.authBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.handleAuthClick();
-            });
-        }
-
-        if (this.elements.startAuthBtn) {
-            this.elements.startAuthBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.startAuthentication();
-            });
-        }
-
-        if (this.elements.copyCodeBtn) {
-            this.elements.copyCodeBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.copyDeviceCode();
-            });
-        }
-
-        // Navigation
-        if (this.elements.backBtn) {
-            this.elements.backBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.goBack();
-            });
-        }
-        
-        // Édition
-        if (this.elements.createPageBtn) {
-            this.elements.createPageBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.startPageCreation();
-            });
-        }
-
-        if (this.elements.editPageBtn) {
-            this.elements.editPageBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.startPageEditing();
-            });
-        }
-
-        if (this.elements.savePageBtn) {
-            this.elements.savePageBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.savePage();
-            });
-        }
-
-        if (this.elements.cancelEditBtn) {
-            this.elements.cancelEditBtn.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.cancelEditing();
-            });
-        }
-
-        // Thème
-        if (this.elements.themeToggle) {
-            this.elements.themeToggle.addEventListener('click', (e) => {
-                e.preventDefault();
-                this.toggleTheme();
-            });
-        }
-
-        // Modal
-        const modalBackdrop = this.elements.authModal?.querySelector('.modal-backdrop');
-        if (modalBackdrop) {
-            modalBackdrop.addEventListener('click', () => this.hideAuthModal());
-        }
-    }
-
-    setupTheme() {
-        let savedTheme = 'light';
-        if (typeof Storage !== "undefined") {
-            savedTheme = localStorage.getItem('theme') || 'light';
-        }
-        document.documentElement.setAttribute('data-color-scheme', savedTheme);
-        this.updateThemeButton(savedTheme);
-    }
-
-    toggleTheme() {
-        const currentTheme = document.documentElement.getAttribute('data-color-scheme');
-        const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
-        document.documentElement.setAttribute('data-color-scheme', newTheme);
-        
-        if (typeof Storage !== "undefined") {
-            localStorage.setItem('theme', newTheme);
-        }
-        
-        this.updateThemeButton(newTheme);
-        showToast(`Thème ${newTheme === 'dark' ? 'sombre' : 'clair'} activé`, 'info');
-    }
-
-    updateThemeButton(theme) {
-        if (this.elements.themeToggle) {
-            const icon = theme === 'dark' ? '☀️' : '🌙';
-            this.elements.themeToggle.innerHTML = `${icon} Thème`;
-        }
-    }
-
-    showScreen(screenName) {
-        // Cacher tous les écrans
-        const screens = ['welcomeScreen', 'pageDisplay', 'pageEditor', 'loadingScreen'];
-        screens.forEach(screen => {
-            const element = this.elements[screen];
-            if (element) {
-                element.style.display = 'none';
-            }
-        });
-
-        // Afficher l'écran demandé
-        const targetScreen = this.elements[screenName];
-        if (targetScreen) {
-            targetScreen.style.display = screenName === 'welcomeScreen' ? 'flex' : 'block';
-            if (screenName === 'loadingScreen') {
-                targetScreen.style.display = 'flex';
-            }
-        }
-    }
-
-    showLoading(message = 'Chargement...') {
-        const loadingMessage = document.getElementById('loadingMessage');
-        if (loadingMessage) {
-            loadingMessage.textContent = message;
-        }
-        this.showScreen('loadingScreen');
-    }
-
-    hideLoading() {
-        if (this.elements.loadingScreen) {
-            this.elements.loadingScreen.style.display = 'none';
-        }
-    }
-
-    handleConnect() {
-        this.showAuthModal();
-    }
-
-    updateAuthState(isAuthenticated) {
-        if (isAuthenticated) {
-            if (this.elements.authBtn) {
-                this.elements.authBtn.textContent = 'Se déconnecter';
-            }
-            if (this.elements.createPageBtn) {
-                this.elements.createPageBtn.style.display = 'inline-flex';
-            }
-            if (this.elements.sidebar) {
-                this.elements.sidebar.style.display = 'flex';
-            }
-            this.loadNotebooks();
-        } else {
-            if (this.elements.authBtn) {
-                this.elements.authBtn.textContent = 'Se connecter';
-            }
-            if (this.elements.createPageBtn) {
-                this.elements.createPageBtn.style.display = 'none';
-            }
-            if (this.elements.editPageBtn) {
-                this.elements.editPageBtn.style.display = 'none';
-            }
-            if (this.elements.sidebar) {
-                this.elements.sidebar.style.display = 'none';
-            }
-            this.showScreen('welcomeScreen');
-        }
-    }
-
-    async loadNotebooks() {
-        try {
-            if (this.elements.sidebarLoading) {
-                this.elements.sidebarLoading.style.display = 'block';
-            }
-            if (this.elements.notebooksTree) {
-                this.elements.notebooksTree.style.display = 'none';
-            }
-
-            const notebooks = await oneNoteAPI.getNotebooks();
-            appState.notebooks = notebooks;
-            
-            this.renderNotebooksTree(notebooks);
-            
-            if (this.elements.sidebarLoading) {
-                this.elements.sidebarLoading.style.display = 'none';
-            }
-            if (this.elements.notebooksTree) {
-                this.elements.notebooksTree.style.display = 'block';
-            }
-            
-            this.showScreen('welcomeScreen');
-            
-        } catch (error) {
-            console.error('Erreur lors du chargement des carnets:', error);
-            showToast('Erreur lors du chargement des carnets', 'error');
-            
-            // Utiliser les données de test en cas d'erreur
-            this.renderNotebooksTree(MOCK_DATA.notebooks);
-            if (this.elements.sidebarLoading) {
-                this.elements.sidebarLoading.style.display = 'none';
-            }
-            if (this.elements.notebooksTree) {
-                this.elements.notebooksTree.style.display = 'block';
-            }
-        }
-    }
-
-    renderNotebooksTree(notebooks) {
-        const tree = this.elements.notebooksTree;
-        if (!tree) return;
-        
-        tree.innerHTML = '';
-
-        notebooks.forEach(notebook => {
-            const notebookElement = this.createTreeItem(notebook, 'notebook', '📚');
-            tree.appendChild(notebookElement);
-
-            if (notebook.sections) {
-                const sectionsContainer = this.createTreeChildren();
-                notebookElement.appendChild(sectionsContainer);
-
-                notebook.sections.forEach(section => {
-                    const sectionElement = this.createTreeItem(section, 'section', '📂');
-                    sectionsContainer.appendChild(sectionElement);
-
-                    if (section.pages) {
-                        const pagesContainer = this.createTreeChildren();
-                        sectionElement.appendChild(pagesContainer);
-
-                        section.pages.forEach(page => {
-                            const pageElement = this.createTreeItem(page, 'page', '📄');
-                            pagesContainer.appendChild(pageElement);
-                        });
-                    }
-                });
-            }
-        });
-    }
-
-    createTreeItem(item, type, icon) {
-        const container = document.createElement('div');
-        container.className = 'tree-item';
-
-        const node = document.createElement('div');
-        node.className = `tree-node tree-node-${type}`;
-        node.innerHTML = `
-            <span class="tree-icon">${type !== 'page' ? '▶' : ''}</span>
-            <span>${icon} ${item.displayName || item.title}</span>
-        `;
-
-        node.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (type === 'page') {
-                this.selectPage(item, container);
-            } else {
-                this.toggleTreeItem(container);
-            }
-        });
-
-        container.appendChild(node);
-        return container;
-    }
-
-    createTreeChildren() {
-        const children = document.createElement('div');
-        children.className = 'tree-children';
-        return children;
-    }
-
-    toggleTreeItem(container) {
-        const children = container.querySelector('.tree-children');
-        const icon = container.querySelector('.tree-icon');
-        
-        if (children) {
-            const isExpanded = children.classList.contains('expanded');
-            children.classList.toggle('expanded');
-            if (icon) {
-                icon.classList.toggle('expanded');
-            }
-        }
-    }
-
-    async selectPage(page, pageElement) {
-        try {
-            // Mettre à jour l'état de sélection
-            document.querySelectorAll('.tree-node').forEach(node => {
-                node.classList.remove('active');
-            });
-            pageElement.querySelector('.tree-node').classList.add('active');
-
-            this.showLoading('Chargement de la page...');
-
-            const content = await oneNoteAPI.getPageContent(page.id);
-            appState.currentPage = page;
-            
-            if (this.elements.pageTitle) {
-                this.elements.pageTitle.textContent = page.title || page.displayName;
-            }
-            if (this.elements.pageContent) {
-                this.elements.pageContent.innerHTML = content;
-            }
-            if (this.elements.editPageBtn) {
-                this.elements.editPageBtn.style.display = 'inline-flex';
-            }
-            
-            this.updateBreadcrumb();
-            this.showScreen('pageDisplay');
-            
-        } catch (error) {
-            console.error('Erreur lors du chargement de la page:', error);
-            showToast('Erreur lors du chargement de la page', 'error');
-            this.hideLoading();
-        }
-    }
-
-    updateBreadcrumb() {
-        const breadcrumb = this.elements.breadcrumb;
-        if (!breadcrumb) return;
-        
-        breadcrumb.innerHTML = '';
-
-        if (appState.currentPage) {
-            breadcrumb.innerHTML = `
-                <span class="breadcrumb-item">
-                    <span class="breadcrumb-link" onclick="uiManager.goToNotebooks()">Carnets</span>
-                </span>
-                <span class="breadcrumb-item">
-                    <span>${appState.currentPage.title}</span>
-                </span>
-            `;
-        }
-    }
-
-    goToNotebooks() {
-        appState.currentPage = null;
-        if (this.elements.editPageBtn) {
-            this.elements.editPageBtn.style.display = 'none';
-        }
-        if (this.elements.breadcrumb) {
-            this.elements.breadcrumb.innerHTML = '';
-        }
-        
-        // Déselectionner tous les éléments
-        document.querySelectorAll('.tree-node').forEach(node => {
-            node.classList.remove('active');
-        });
-        
-        this.showScreen('welcomeScreen');
-    }
-
-    goBack() {
-        this.goToNotebooks();
-    }
-
-    startPageCreation() {
-        appState.isEditing = false;
-        if (this.elements.pageTitleInput) {
-            this.elements.pageTitleInput.value = '';
-        }
-        if (this.elements.pageContentEditor) {
-            this.elements.pageContentEditor.value = '';
-        }
-        this.showScreen('pageEditor');
-    }
-
-    startPageEditing() {
-        if (!appState.currentPage) return;
-        
-        appState.isEditing = true;
-        if (this.elements.pageTitleInput) {
-            this.elements.pageTitleInput.value = appState.currentPage.title;
-        }
-        if (this.elements.pageContentEditor) {
-            this.elements.pageContentEditor.value = appState.currentPage.content || (this.elements.pageContent ? this.elements.pageContent.innerHTML : '');
-        }
-        this.showScreen('pageEditor');
-    }
-
-    async savePage() {
-        try {
-            const title = this.elements.pageTitleInput ? this.elements.pageTitleInput.value.trim() : '';
-            const content = this.elements.pageContentEditor ? this.elements.pageContentEditor.value.trim() : '';
-
-            if (!title) {
-                showToast('Le titre est requis', 'error');
-                return;
-            }
-
-            this.showLoading('Sauvegarde...');
-
-            if (appState.isEditing && appState.currentPage) {
-                // Modifier une page existante
-                await oneNoteAPI.updatePage(appState.currentPage.id, content);
-                appState.currentPage.title = title;
-                appState.currentPage.content = content;
-                showToast('Page modifiée avec succès', 'success');
-            } else {
-                // Créer une nouvelle page
-                const firstSection = MOCK_DATA.notebooks[0].sections[0];
-                await oneNoteAPI.createPage(firstSection.id, title, content);
-                showToast('Page créée avec succès', 'success');
-                
-                // Recharger l'arbre pour afficher la nouvelle page
-                this.loadNotebooks();
-            }
-
-            this.cancelEditing();
-            
-        } catch (error) {
-            console.error('Erreur lors de la sauvegarde:', error);
-            showToast('Erreur lors de la sauvegarde', 'error');
-            this.hideLoading();
-        }
-    }
-
-    cancelEditing() {
-        if (appState.currentPage) {
-            this.showScreen('pageDisplay');
-        } else {
-            this.goToNotebooks();
-        }
-    }
-
-    showAuthModal() {
-        if (this.elements.authModal) {
-            this.elements.authModal.classList.remove('hidden');
-        }
-        const authStep1 = document.getElementById('authStep1');
-        const authStep2 = document.getElementById('authStep2');
-        if (authStep1) authStep1.style.display = 'block';
-        if (authStep2) authStep2.style.display = 'none';
-    }
-
-    hideAuthModal() {
-        if (this.elements.authModal) {
-            this.elements.authModal.classList.add('hidden');
-        }
-    }
-
-    handleAuthClick() {
-        if (appState.isAuthenticated) {
-            appState.clearAuth();
-            this.updateAuthState(false);
-            showToast('Déconnecté avec succès', 'info');
-        } else {
-            this.showAuthModal();
-        }
-    }
-
-    async startAuthentication() {
-        try {
-            this.showLoading('Authentification en cours...');
-            const token = await authManager.authenticateWithDeviceCode();
-            appState.setAuth(token);
-            this.hideAuthModal();
-            this.hideLoading();
-            this.updateAuthState(true);
-            showToast('Connexion réussie', 'success');
-        } catch (error) {
-            console.error('Erreur d\'authentification:', error);
-            showToast('Erreur de connexion', 'error');
-            this.hideLoading();
-        }
-    }
-
-    copyDeviceCode() {
-        const codeElement = document.getElementById('deviceCode');
-        if (codeElement && navigator.clipboard) {
-            const code = codeElement.textContent;
-            navigator.clipboard.writeText(code).then(() => {
-                showToast('Code copié dans le presse-papiers', 'success');
-            }).catch(() => {
-                showToast('Impossible de copier le code', 'error');
-            });
-        } else {
-            showToast('Copie non supportée', 'error');
-        }
-    }
-}
-
-// Système de notifications toast
-function showToast(message, type = 'info') {
-    const container = document.getElementById('toastContainer');
-    if (!container) return;
-    
-    const toast = document.createElement('div');
-    toast.className = `toast toast--${type}`;
-    toast.innerHTML = `
-        <p class="toast-message">${message}</p>
-        <button class="toast-close">&times;</button>
-    `;
-
-    container.appendChild(toast);
-
-    // Auto-suppression après 5 secondes
-    const autoRemove = setTimeout(() => {
-        removeToast(toast);
-    }, 5000);
-
-    // Bouton de fermeture
-    const closeBtn = toast.querySelector('.toast-close');
-    if (closeBtn) {
-        closeBtn.addEventListener('click', () => {
-            clearTimeout(autoRemove);
-            removeToast(toast);
-        });
-    }
-}
-
-function removeToast(toast) {
-    if (!toast || !toast.parentNode) return;
-    
-    toast.style.animation = 'slideOut 0.3s ease-in';
-    setTimeout(() => {
-        if (toast.parentNode) {
-            toast.parentNode.removeChild(toast);
-        }
-    }, 300);
-}
-
-// Variables globales
-let appState, authManager, oneNoteAPI, uiManager;
-
-// Initialisation de l'application
-function initializeApp() {
+// Gestion de l'authentification
+async function handleAuthentication() {
     try {
-        appState = new AppState();
-        authManager = new AuthManager();
-        oneNoteAPI = new OneNoteAPI(authManager);
-        uiManager = new UIManager();
-
-        // Vérifier l'authentification stockée
-        if (appState.loadAuthFromStorage()) {
-            uiManager.updateAuthState(true);
-            showToast('Session restaurée', 'success');
+        console.log("🔑 Démarrage authentification...");
+        showNotification("Connexion à Microsoft en cours...", "info");
+        
+        const loginRequest = {
+            scopes: CONFIG.scopes,
+            prompt: "select_account"
+        };
+        
+        const response = await msalInstance.loginPopup(loginRequest);
+        
+        if (response && response.account) {
+            currentUser = response.account;
+            isAuthenticated = true;
+            
+            console.log("✅ Authentification réussie:", currentUser.username);
+            showNotification(`Connecté en tant que ${currentUser.name || currentUser.username}`, "success");
+            
+            updateAuthUI(true);
+            await loadUserNotebooks();
+            
         } else {
-            uiManager.updateAuthState(false);
+            throw new Error("Aucune réponse d'authentification");
         }
-
-        console.log('OneNote Explorer initialisé avec succès');
         
     } catch (error) {
-        console.error('Erreur lors de l\'initialisation:', error);
-        showToast('Erreur lors de l\'initialisation de l\'application', 'error');
+        console.error("❌ Erreur authentification:", error);
+        
+        let errorMessage = "Échec de l'authentification";
+        if (error.message.includes("user_cancelled")) {
+            errorMessage = "Authentification annulée par l'utilisateur";
+        } else if (error.message.includes("interaction_required")) {
+            errorMessage = "Interaction utilisateur requise";
+        }
+        
+        showNotification(errorMessage, "error");
+        updateAuthUI(false);
     }
 }
 
-// Style pour l'animation de sortie des toasts
-const style = document.createElement('style');
-style.textContent = `
-    @keyframes slideOut {
-        from {
-            transform: translateX(0);
-            opacity: 1;
+// Récupération d'un token d'accès
+async function getAccessToken() {
+    try {
+        if (!msalInstance || !isAuthenticated) {
+            throw new Error("Non authentifié");
         }
-        to {
-            transform: translateX(100%);
-            opacity: 0;
+        
+        const accounts = msalInstance.getAllAccounts();
+        if (accounts.length === 0) {
+            throw new Error("Aucun compte trouvé");
+        }
+        
+        const silentRequest = {
+            scopes: CONFIG.scopes,
+            account: accounts[0]
+        };
+        
+        const response = await msalInstance.acquireTokenSilent(silentRequest);
+        return response.accessToken;
+        
+    } catch (error) {
+        console.error("❌ Erreur récupération token:", error);
+        
+        if (error.name === "InteractionRequiredAuthError") {
+            console.log("🔄 Token expiré, nouvelle authentification requise");
+            await handleAuthentication();
+            return null;
+        }
+        
+        throw error;
+    }
+}
+
+// Chargement des carnets OneNote
+async function loadUserNotebooks() {
+    try {
+        console.log("📚 Chargement des carnets...");
+        showNotification("Chargement de vos carnets OneNote...", "info");
+        
+        const token = await getAccessToken();
+        if (!token) return;
+        
+        const response = await fetch(`${CONFIG.graphUrl}/notebooks`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`Erreur API: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        const notebooks = data.value || [];
+        
+        console.log(`✅ ${notebooks.length} carnets chargés`);
+        showNotification(`${notebooks.length} carnets trouvés`, "success");
+        
+        displayNotebooks(notebooks);
+        
+    } catch (error) {
+        console.error("❌ Erreur chargement carnets:", error);
+        showNotification("Erreur lors du chargement des carnets", "error");
+    }
+}
+
+// Affichage des carnets
+function displayNotebooks(notebooks) {
+    const tree = document.getElementById('notebooksTree');
+    const sidebar = document.getElementById('sidebar');
+    const welcomeScreen = document.getElementById('welcomeScreen');
+    
+    if (!tree) return;
+    
+    tree.innerHTML = notebooks.map(notebook => `
+        <div class="tree-item" data-type="notebook" data-id="${notebook.id}">
+            <div class="tree-item-content" onclick="loadSections('${notebook.id}', '${notebook.displayName}')">
+                <span class="tree-icon">📓</span>
+                <span class="tree-label">${notebook.displayName}</span>
+            </div>
+        </div>
+    `).join('');
+    
+    // Afficher la sidebar et masquer l'écran d'accueil
+    if (sidebar) sidebar.style.display = 'block';
+    if (welcomeScreen) welcomeScreen.style.display = 'none';
+    
+    updateBreadcrumb([{name: 'Mes Carnets', level: 'notebooks'}]);
+}
+
+// Chargement des sections
+async function loadSections(notebookId, notebookName) {
+    try {
+        console.log(`📁 Chargement sections du carnet: ${notebookName}`);
+        showNotification("Chargement des sections...", "info");
+        
+        const token = await getAccessToken();
+        if (!token) return;
+        
+        const response = await fetch(`${CONFIG.graphUrl}/notebooks/${notebookId}/sections`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`Erreur API: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        const sections = data.value || [];
+        
+        console.log(`✅ ${sections.length} sections chargées`);
+        showNotification(`${sections.length} sections trouvées`, "success");
+        
+        displaySections(sections, notebookName, notebookId);
+        
+    } catch (error) {
+        console.error("❌ Erreur chargement sections:", error);
+        showNotification("Erreur lors du chargement des sections", "error");
+    }
+}
+
+// Affichage des sections
+function displaySections(sections, notebookName, notebookId) {
+    const tree = document.getElementById('notebooksTree');
+    
+    if (!tree) return;
+    
+    tree.innerHTML = sections.map(section => `
+        <div class="tree-item" data-type="section" data-id="${section.id}">
+            <div class="tree-item-content" onclick="loadPages('${section.id}', '${section.displayName}', '${notebookId}', '${notebookName}')">
+                <span class="tree-icon">📁</span>
+                <span class="tree-label">${section.displayName}</span>
+            </div>
+        </div>
+    `).join('');
+    
+    updateBreadcrumb([
+        {name: 'Mes Carnets', level: 'notebooks', onclick: 'loadUserNotebooks()'},
+        {name: notebookName, level: 'sections'}
+    ]);
+}
+
+// Chargement des pages
+async function loadPages(sectionId, sectionName, notebookId, notebookName) {
+    try {
+        console.log(`📄 Chargement pages de la section: ${sectionName}`);
+        showNotification("Chargement des pages...", "info");
+        
+        const token = await getAccessToken();
+        if (!token) return;
+        
+        const response = await fetch(`${CONFIG.graphUrl}/sections/${sectionId}/pages`, {
+            headers: {
+                'Authorization': `Bearer ${token}`,
+                'Content-Type': 'application/json'
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`Erreur API: ${response.status}`);
+        }
+        
+        const data = await response.json();
+        const pages = data.value || [];
+        
+        console.log(`✅ ${pages.length} pages chargées`);
+        showNotification(`${pages.length} pages trouvées`, "success");
+        
+        displayPages(pages, sectionName, sectionId, notebookId, notebookName);
+        
+    } catch (error) {
+        console.error("❌ Erreur chargement pages:", error);
+        showNotification("Erreur lors du chargement des pages", "error");
+    }
+}
+
+// Affichage des pages
+function displayPages(pages, sectionName, sectionId, notebookId, notebookName) {
+    const tree = document.getElementById('notebooksTree');
+    const createPageBtn = document.getElementById('createPageBtn');
+    
+    if (!tree) return;
+    
+    tree.innerHTML = pages.map(page => `
+        <div class="tree-item" data-type="page" data-id="${page.id}">
+            <div class="tree-item-content" onclick="loadPageContent('${page.id}', '${page.title}')">
+                <span class="tree-icon">📄</span>
+                <span class="tree-label">${page.title}</span>
+            </div>
+        </div>
+    `).join('');
+    
+    // Afficher le bouton créer page
+    if (createPageBtn) createPageBtn.style.display = 'inline-flex';
+    
+    updateBreadcrumb([
+        {name: 'Mes Carnets', level: 'notebooks', onclick: 'loadUserNotebooks()'},
+        {name: notebookName, level: 'sections', onclick: `loadSections('${notebookId}', '${notebookName}')`},
+        {name: sectionName, level: 'pages'}
+    ]);
+}
+
+// Chargement du contenu d'une page
+async function loadPageContent(pageId, pageTitle) {
+    try {
+        console.log(`📖 Chargement contenu de la page: ${pageTitle}`);
+        showNotification("Chargement du contenu...", "info");
+        
+        const token = await getAccessToken();
+        if (!token) return;
+        
+        const response = await fetch(`${CONFIG.graphUrl}/pages/${pageId}/content`, {
+            headers: {
+                'Authorization': `Bearer ${token}`
+            }
+        });
+        
+        if (!response.ok) {
+            throw new Error(`Erreur API: ${response.status}`);
+        }
+        
+        const content = await response.text();
+        
+        console.log("✅ Contenu chargé");
+        showNotification("Contenu affiché", "success");
+        
+        displayPageContent(content, pageTitle, pageId);
+        
+    } catch (error) {
+        console.error("❌ Erreur chargement contenu:", error);
+        showNotification("Erreur lors du chargement du contenu", "error");
+    }
+}
+
+// Affichage du contenu d'une page
+function displayPageContent(content, title, pageId) {
+    const contentArea = document.getElementById('contentArea');
+    const pageView = document.getElementById('pageView');
+    const welcomeScreen = document.getElementById('welcomeScreen');
+    const pageTitle = document.getElementById('pageTitle');
+    const pageContentArea = document.getElementById('pageContentArea');
+    const editPageBtn = document.getElementById('editPageBtn');
+    
+    if (!contentArea || !pageView) return;
+    
+    // Masquer l'écran d'accueil et afficher la vue page
+    if (welcomeScreen) welcomeScreen.style.display = 'none';
+    pageView.style.display = 'block';
+    
+    // Mettre à jour le titre et le contenu
+    if (pageTitle) pageTitle.textContent = title;
+    if (pageContentArea) {
+        pageContentArea.innerHTML = cleanOneNoteHTML(content);
+    }
+    
+    // Afficher le bouton modifier
+    if (editPageBtn) editPageBtn.style.display = 'inline-flex';
+    
+    updateBreadcrumb([
+        {name: 'Mes Carnets', level: 'notebooks', onclick: 'loadUserNotebooks()'},
+        {name: 'Section', level: 'sections'},
+        {name: 'Pages', level: 'pages'},
+        {name: title, level: 'content'}
+    ]);
+}
+
+// Nettoyage du HTML OneNote
+function cleanOneNoteHTML(rawHTML) {
+    const tempDiv = document.createElement('div');
+    tempDiv.innerHTML = rawHTML;
+    
+    // Supprimer les scripts et styles
+    const scripts = tempDiv.querySelectorAll('script, style');
+    scripts.forEach(el => el.remove());
+    
+    // Nettoyer les attributs OneNote spécifiques
+    const allElements = tempDiv.querySelectorAll('*');
+    allElements.forEach(el => {
+        const allowedAttrs = ['href', 'src', 'alt', 'title', 'class'];
+        const attrs = Array.from(el.attributes);
+        attrs.forEach(attr => {
+            if (!allowedAttrs.includes(attr.name.toLowerCase()) && 
+                !attr.name.startsWith('data-')) {
+                el.removeAttribute(attr.name);
+            }
+        });
+    });
+    
+    return tempDiv.innerHTML;
+}
+
+// Mise à jour de l'interface d'authentification
+function updateAuthUI(authenticated) {
+    const authBtn = document.getElementById('authBtn');
+    const welcomeConnectBtn = document.getElementById('welcomeConnectBtn');
+    const connectionStatus = document.getElementById('connectionStatus');
+    const authStatus = document.getElementById('authStatus');
+    
+    if (authenticated && currentUser) {
+        if (authBtn) {
+            authBtn.textContent = `${currentUser.name || currentUser.username} 🔓`;
+            authBtn.onclick = logout;
+        }
+        if (welcomeConnectBtn) {
+            welcomeConnectBtn.textContent = "✅ Connecté";
+            welcomeConnectBtn.disabled = true;
+        }
+        if (connectionStatus) {
+            connectionStatus.textContent = "🔗 Connecté";
+        }
+        if (authStatus) {
+            const statusIndicator = authStatus.querySelector('.status-indicator');
+            if (statusIndicator) {
+                statusIndicator.className = 'status-indicator online';
+                statusIndicator.querySelector('.status-text').textContent = 'Connecté';
+            }
+        }
+    } else {
+        if (authBtn) {
+            authBtn.textContent = "Se connecter";
+            authBtn.onclick = handleAuthentication;
+        }
+        if (welcomeConnectBtn) {
+            welcomeConnectBtn.textContent = "🔑 Se connecter à Microsoft";
+            welcomeConnectBtn.disabled = false;
+            welcomeConnectBtn.onclick = handleAuthentication;
+        }
+        if (connectionStatus) {
+            connectionStatus.textContent = "🔌 Déconnecté";
+        }
+        if (authStatus) {
+            const statusIndicator = authStatus.querySelector('.status-indicator');
+            if (statusIndicator) {
+                statusIndicator.className = 'status-indicator offline';
+                statusIndicator.querySelector('.status-text').textContent = 'Non connecté';
+            }
         }
     }
-`;
-document.head.appendChild(style);
+}
 
-// Démarrage de l'application
-document.addEventListener('DOMContentLoaded', initializeApp);
+// Déconnexion
+async function logout() {
+    try {
+        console.log("🚪 Déconnexion...");
+        
+        if (msalInstance) {
+            const accounts = msalInstance.getAllAccounts();
+            if (accounts.length > 0) {
+                await msalInstance.logoutRedirect({
+                    account: accounts[0]
+                });
+            }
+        }
+        
+        // Nettoyer l'état local
+        currentUser = null;
+        isAuthenticated = false;
+        
+        // Réinitialiser l'interface
+        updateAuthUI(false);
+        
+        // Masquer la sidebar et afficher l'écran d'accueil
+        const sidebar = document.getElementById('sidebar');
+        const welcomeScreen = document.getElementById('welcomeScreen');
+        const pageView = document.getElementById('pageView');
+        
+        if (sidebar) sidebar.style.display = 'none';
+        if (welcomeScreen) welcomeScreen.style.display = 'flex';
+        if (pageView) pageView.style.display = 'none';
+        
+        showNotification("Déconnexion réussie", "success");
+        
+    } catch (error) {
+        console.error("❌ Erreur déconnexion:", error);
+        showNotification("Erreur lors de la déconnexion", "error");
+    }
+}
+
+// Mise à jour du breadcrumb
+function updateBreadcrumb(items) {
+    const breadcrumb = document.getElementById('breadcrumb');
+    if (!breadcrumb) return;
+    
+    breadcrumb.innerHTML = items.map((item, index) => {
+        const isLast = index === items.length - 1;
+        return `
+            <span class="breadcrumb-item ${isLast ? 'active' : ''}" 
+                  ${item.onclick ? `onclick="${item.onclick}" style="cursor:pointer;"` : ''}
+                  data-level="${item.level}">
+                ${item.name}
+            </span>
+            ${!isLast ? '<span class="breadcrumb-separator">›</span>' : ''}
+        `;
+    }).join('');
+}
+
+// Gestion du thème
+function toggleTheme() {
+    console.log("🎨 Basculement du thème");
+    document.body.classList.toggle('dark-theme');
+    const isDark = document.body.classList.contains('dark-theme');
+    
+    const themeBtn = document.getElementById('themeToggle');
+    if (themeBtn) {
+        themeBtn.innerHTML = isDark ? '☀️ Clair' : '🌙 Sombre';
+    }
+    
+    localStorage.setItem('theme', isDark ? 'dark' : 'light');
+    showNotification(`Thème ${isDark ? 'sombre' : 'clair'} activé`, "success");
+}
+
+// Vérification du statut d'authentification au chargement
+async function checkAuthStatus() {
+    try {
+        if (!msalInstance) return false;
+        
+        const accounts = msalInstance.getAllAccounts();
+        if (accounts.length > 0) {
+            currentUser = accounts[0];
+            isAuthenticated = true;
+            
+            console.log("✅ Utilisateur déjà connecté:", currentUser.username);
+            updateAuthUI(true);
+            await loadUserNotebooks();
+            
+            return true;
+        }
+        
+        return false;
+        
+    } catch (error) {
+        console.error("❌ Erreur vérification auth:", error);
+        return false;
+    }
+}
+
+// Initialisation de l'application
+async function initializeApp() {
+    console.log("🚀 Initialisation OneNote Explorer");
+    
+    try {
+        // 1. Initialiser MSAL
+        if (!initializeMSAL()) {
+            throw new Error("Échec initialisation MSAL");
+        }
+        
+        // 2. Configurer les event listeners
+        setupEventListeners();
+        
+        // 3. Restaurer le thème
+        const savedTheme = localStorage.getItem('theme');
+        if (savedTheme === 'dark') {
+            document.body.classList.add('dark-theme');
+            const themeBtn = document.getElementById('themeToggle');
+            if (themeBtn) themeBtn.innerHTML = '☀️ Clair';
+        }
+        
+        // 4. Vérifier l'authentification existante
+        await checkAuthStatus();
+        
+        console.log("✅ Application initialisée avec succès");
+        
+    } catch (error) {
+        console.error("❌ Erreur initialisation app:", error);
+        showNotification("Erreur d'initialisation de l'application", "error");
+    }
+}
+
+// Configuration des event listeners
+function setupEventListeners() {
+    console.log("🔧 Configuration des event listeners");
+    
+    // Bouton thème
+    const themeToggle = document.getElementById('themeToggle');
+    if (themeToggle) {
+        themeToggle.addEventListener('click', toggleTheme);
+        console.log("✅ Bouton thème configuré");
+    }
+    
+    // Boutons de connexion
+    const authBtn = document.getElementById('authBtn');
+    const welcomeConnectBtn = document.getElementById('welcomeConnectBtn');
+    
+    if (authBtn) {
+        authBtn.addEventListener('click', handleAuthentication);
+        console.log("✅ Bouton auth principal configuré");
+    }
+    
+    if (welcomeConnectBtn) {
+        welcomeConnectBtn.addEventListener('click', handleAuthentication);
+        console.log("✅ Bouton welcome connect configuré");
+    }
+    
+    console.log("✅ Event listeners configurés");
+}
+
+// Démarrage de l'application au chargement du DOM
+document.addEventListener('DOMContentLoaded', function() {
+    console.log("📱 DOM chargé, démarrage de l'application...");
+    
+    // Vérifier que MSAL est disponible
+    if (typeof msal === 'undefined') {
+        console.error("❌ MSAL non disponible");
+        showNotification("Erreur: Bibliothèque d'authentification non chargée", "error");
+        return;
+    }
+    
+    console.log("✅ MSAL disponible");
+    
+    // Initialiser l'application
+    initializeApp();
+});
+
+// Gestion des erreurs globales
+window.addEventListener('error', function(event) {
+    console.error('❌ Erreur globale:', event.error);
+});
+
+window.addEventListener('unhandledrejection', function(event) {
+    console.error('❌ Promesse rejetée:', event.reason);
+});

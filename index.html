@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>OneNote Explorer</title>
     <link rel="stylesheet" href="style.css">
-    <script src="https://alcdn.msauth.net/lib/1.4.4/js/msal-browser.min.js"></script>
+    <!-- MSAL Browser - CDN officiel Microsoft -->
+<script src="https://alcdn.msauth.net/browser/2.28.0/js/msal-browser.min.js"></script>
 </head>
 <body>
     <div class="app">
@@ -13,11 +14,13 @@
         <header class="header">
             <div class="header-left">
                 <h1 class="app-title">OneNote Explorer</h1>
-                <nav class="breadcrumb" id="breadcrumb"></nav>
+                <nav class="breadcrumb" id="breadcrumb">
+                    <span class="breadcrumb-item active">Accueil</span>
+                </nav>
             </div>
             <div class="header-right">
                 <button class="btn btn--sm btn--outline" id="themeToggle">
-                    🌙 Thème
+                    🌙 Sombre
                 </button>
                 <button class="btn btn--sm btn--primary" id="createPageBtn" style="display:none;">
                     ➕ Nouvelle Page
@@ -34,15 +37,18 @@
         <!-- Main content area -->
         <main class="main">
             <!-- Sidebar -->
-            <aside class="sidebar" id="sidebar">
+            <aside class="sidebar" id="sidebar" style="display:none;">
                 <div class="sidebar-header">
                     <h3>Mes Carnets</h3>
+                    <div class="sidebar-loading" id="sidebarLoading" style="display:none;">
+                        <div class="loading-spinner"></div>
+                        <span>Chargement...</span>
+                    </div>
                 </div>
                 <div class="sidebar-content">
-                    <div class="loading-message" id="sidebarLoading">
-                        Chargement des carnets...
+                    <div class="tree-view" id="notebooksTree">
+                        <!-- Les carnets seront chargés ici -->
                     </div>
-                    <div class="tree-view" id="notebooksTree"></div>
                 </div>
             </aside>
 
@@ -51,103 +57,80 @@
                 <!-- Welcome screen -->
                 <div class="welcome-screen" id="welcomeScreen">
                     <div class="welcome-content">
-                        <h2>Bienvenue dans OneNote Explorer</h2>
-                        <p>Explorez et gérez vos carnets OneNote avec une interface moderne et intuitive.</p>
-                        <div class="features-list">
-                            <div class="feature-item">
+                        <div class="welcome-icon">📓</div>
+                        <h2>OneNote Explorer</h2>
+                        <p>Explorez et gérez vos carnets OneNote avec une interface moderne</p>
+                        
+                        <div class="welcome-features">
+                            <div class="feature">
+                                <span class="feature-icon">🔐</span>
+                                <h3>Authentification Sécurisée</h3>
+                                <p>Connexion Microsoft avec cache de tokens</p>
+                            </div>
+                            <div class="feature">
                                 <span class="feature-icon">📚</span>
-                                <span>Parcourez vos carnets et sections</span>
+                                <h3>Navigation Intuitive</h3>
+                                <p>Parcourez carnets → sections → pages</p>
                             </div>
-                            <div class="feature-item">
-                                <span class="feature-icon">📝</span>
-                                <span>Créez et modifiez vos pages</span>
-                            </div>
-                            <div class="feature-item">
-                                <span class="feature-icon">🔍</span>
-                                <span>Navigation rapide et intuitive</span>
-                            </div>
-                            <div class="feature-item">
-                                <span class="feature-icon">🎨</span>
-                                <span>Interface moderne avec thème personnalisable</span>
+                            <div class="feature">
+                                <span class="feature-icon">✏️</span>
+                                <h3>Édition Complète</h3>
+                                <p>Créez et modifiez vos pages OneNote</p>
                             </div>
                         </div>
-                        <button class="btn btn--primary btn--lg" id="connectBtn">
-                            Se connecter à OneNote
-                        </button>
+
+                        <div class="welcome-actions">
+                            <button class="btn btn--primary btn--large" id="welcomeConnectBtn">
+                                🔑 Se connecter à Microsoft
+                            </button>
+                        </div>
+
+                        <div class="welcome-status" id="authStatus">
+                            <div class="status-indicator offline">
+                                <span class="status-dot"></span>
+                                <span class="status-text">Non connecté</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Page content display -->
-                <div class="page-display" id="pageDisplay" style="display:none;">
+                <!-- Page content area -->
+                <div class="page-view" id="pageView" style="display:none;">
                     <div class="page-header">
-                        <h2 id="pageTitle"></h2>
+                        <h1 id="pageTitle">Titre de la page</h1>
                         <div class="page-actions">
-                            <button class="btn btn--sm btn--outline" id="backBtn">
-                                ← Retour
+                            <button class="btn btn--sm btn--secondary" id="editCurrentPageBtn">
+                                ✏️ Modifier cette page
                             </button>
                         </div>
                     </div>
-                    <div class="page-content" id="pageContent"></div>
-                </div>
-
-                <!-- Page editor -->
-                <div class="page-editor" id="pageEditor" style="display:none;">
-                    <div class="editor-header">
-                        <input type="text" class="form-control" id="pageTitleInput" placeholder="Titre de la page">
-                        <div class="editor-actions">
-                            <button class="btn btn--sm btn--primary" id="savePageBtn">
-                                💾 Sauvegarder
-                            </button>
-                            <button class="btn btn--sm btn--outline" id="cancelEditBtn">
-                                ✕ Annuler
-                            </button>
-                        </div>
+                    <div class="page-content" id="pageContentArea">
+                        <!-- Le contenu des pages sera affiché ici -->
                     </div>
-                    <textarea class="form-control editor-textarea" id="pageContentEditor" placeholder="Contenu de la page (HTML supporté)"></textarea>
-                </div>
-
-                <!-- Loading state -->
-                <div class="loading-screen" id="loadingScreen" style="display:none;">
-                    <div class="loading-spinner"></div>
-                    <p id="loadingMessage">Chargement...</p>
                 </div>
             </section>
         </main>
+
+        <!-- Status bar -->
+        <footer class="status-bar" id="statusBar">
+            <div class="status-left">
+                <span id="connectionStatus">🔌 Déconnecté</span>
+            </div>
+            <div class="status-right">
+                <span id="operationStatus">Prêt</span>
+            </div>
+        </footer>
     </div>
 
-    <!-- Toast notifications -->
-    <div class="toast-container" id="toastContainer"></div>
+    <!-- Notifications container -->
+    <div class="notifications-container" id="notificationsContainer"></div>
 
-    <!-- Auth modal -->
-    <div class="modal hidden" id="authModal">
-        <div class="modal-backdrop"></div>
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3>Authentification Microsoft</h3>
-            </div>
-            <div class="modal-body">
-                <div class="auth-step" id="authStep1">
-                    <p>Pour accéder à vos carnets OneNote, vous devez vous authentifier avec votre compte Microsoft.</p>
-                    <button class="btn btn--primary btn--full-width" id="startAuthBtn">
-                        Démarrer l'authentification
-                    </button>
-                </div>
-                <div class="auth-step" id="authStep2" style="display:none;">
-                    <p>Copiez ce code et rendez-vous sur la page d'authentification Microsoft :</p>
-                    <div class="device-code">
-                        <code id="deviceCode"></code>
-                        <button class="btn btn--sm btn--outline" id="copyCodeBtn">Copier</button>
-                    </div>
-                    <p><a href="#" id="deviceUrl" target="_blank">Ouvrir la page d'authentification</a></p>
-                    <div class="auth-waiting">
-                        <div class="loading-spinner"></div>
-                        <p>En attente de la confirmation...</p>
-                    </div>
-                </div>
-            </div>
-        </div>
+    <!-- Modal overlay -->
+    <div class="modal-overlay" id="modalOverlay" style="display:none;">
+        <div class="modal-dialog" id="modalDialog"></div>
     </div>
 
+    <!-- JavaScript principal -->
     <script src="app.js"></script>
 </body>
 </html>
