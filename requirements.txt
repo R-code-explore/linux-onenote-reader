@@ -1,0 +1,20 @@
+# Dépendances Python pour OneNote Explorer
+# Interface web et API
+flask==3.0.0
+flask-cors==4.0.0
+
+# Authentification Microsoft
+msal==1.25.0
+
+# Requêtes HTTP
+requests==2.31.0
+
+# Utilitaires
+python-dotenv==1.0.0
+
+# Développement et debug
+gunicorn==21.2.0
+
+# Optionnel - pour de meilleures performances
+# waitress==2.1.2
+# eventlet==0.33.3
